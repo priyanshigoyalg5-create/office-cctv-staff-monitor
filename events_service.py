@@ -38,38 +38,40 @@ class ZoneTracker:
     return None
 
 
-with open("config.json", "r", encoding="utf-8") as f:
-  cfg = json.load(f)
+def main() -> None:
+  with open("config.json", "r", encoding="utf-8") as f:
+    cfg = json.load(f)
 
-trackers = {
-    zone: ZoneTracker(
-        cfg["smoothing_sec"], cfg["away_threshold_sec"], owner
-    )
-    for zone, owner in cfg["desk_owners"].items()
-}
+  trackers = {
+      zone: ZoneTracker(
+          cfg["smoothing_sec"], cfg["away_threshold_sec"], owner
+      )
+      for zone, owner in cfg["desk_owners"].items()
+  }
+
+  def on_connect(client, userdata, flags, reason_code, properties=None):
+    print("MQTT connected:", reason_code)
+    client.subscribe(cfg["mqtt"]["topic"])
+
+  def on_message(client, userdata, msg):
+    data = json.loads(msg.payload.decode("utf-8")).get("after", {})
+    if data.get("label") != "person":
+      return
+
+    now = time.time()
+    active_zones = set(data.get("entered_zones", []))
+
+    for zone, tracker in trackers.items():
+      alert = tracker.update(zone in active_zones, now)
+      if alert:
+        print(alert)
+
+  client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+  client.on_connect = on_connect
+  client.on_message = on_message
+  client.connect(cfg["mqtt"]["host"], cfg["mqtt"]["port"], keepalive=60)
+  client.loop_forever()
 
 
-def on_connect(client, userdata, flags, reason_code, properties=None):
-  print("MQTT connected:", reason_code)
-  client.subscribe(cfg["mqtt"]["topic"])
-
-
-def on_message(client, userdata, msg):
-  data = json.loads(msg.payload.decode("utf-8")).get("after", {})
-  if data.get("label") != "person":
-    return
-
-  now = time.time()
-  active_zones = set(data.get("entered_zones", []))
-
-  for zone, tracker in trackers.items():
-    alert = tracker.update(zone in active_zones, now)
-    if alert:
-      print(alert)
-
-
-client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
-client.on_connect = on_connect
-client.on_message = on_message
-client.connect(cfg["mqtt"]["host"], cfg["mqtt"]["port"], keepalive=60)
-client.loop_forever()
+if __name__ == "__main__":
+  main()
