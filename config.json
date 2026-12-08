@@ -1,0 +1,14 @@
+{
+    "mtqq" : {
+        "host" : "1127.0.0.1",
+        "port" : 1883,
+        "topic" : "frigate/events"
+    },
+    "smoothing_sec" : 30,
+    "away_threshold_sec" : 1200,
+    "desk_owners": {
+        "desk_1" : "Samrat",
+        "desk_2": "Aarti",
+        "desk_3": "Rakhi" 
+    }
+}
