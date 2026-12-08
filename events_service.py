@@ -1,6 +1,7 @@
 from collections import deque
 import json
 import time
+from db import init_db, log_event
 import paho.mqtt.client as mqtt
 
 
@@ -14,7 +15,7 @@ class ZoneTracker:
     self.away_start: float | None = None
     self.flagged = False
 
-  def update(self, present: bool, now: float) -> str | None:
+  def update(self, present: bool, now: float) -> dict | None:
     self.samples.append((now, present))
     while self.samples and (now - self.samples[0][0]) > self.smoothing_sec:
       self.samples.popleft()
@@ -33,7 +34,11 @@ class ZoneTracker:
     elif (now - self.away_start) >= self.away_sec and not self.flagged:
       self.flagged = True
       mins = int((now - self.away_start) // 60)
-      return f"FLAG: {self.owner or 'Unknown'} away for {mins} min"
+      return {
+          "start_ts": self.away_start,
+          "end_ts": now,
+          "details": f"{self.owner or 'Unknown'} away for {mins} min",
+      }
 
     return None
 
@@ -42,6 +47,7 @@ def main() -> None:
   with open("config.json", "r", encoding="utf-8") as f:
     cfg = json.load(f)
 
+  db_conn = init_db()
   trackers = {
       zone: ZoneTracker(
           cfg["smoothing_sec"], cfg["away_threshold_sec"], owner
@@ -62,9 +68,18 @@ def main() -> None:
     active_zones = set(data.get("entered_zones", []))
 
     for zone, tracker in trackers.items():
-      alert = tracker.update(zone in active_zones, now)
-      if alert:
-        print(alert)
+      flag = tracker.update(zone in active_zones, now)
+      if flag:
+        log_event(
+            db_conn,
+            staff_name=tracker.owner,
+            zone_id=zone,
+            event_type="away",
+            start_ts=flag["start_ts"],
+            end_ts=flag["end_ts"],
+            details=flag["details"],
+        )
+        print("SAVED:", flag["details"])
 
   client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
   client.on_connect = on_connect
